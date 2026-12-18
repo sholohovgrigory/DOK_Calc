@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Анализ прямой видимости — проверка рельефа</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+
+        #map { height: 50vh; width: 100%; }
+
+        /* Панель расстояния */
+        #distanceBar {
+            background: #e7f5ff;
+            border-top: 2px solid #a5d8ff;
+            border-bottom: 1px solid #a5d8ff;
+            padding: 12px 20px;
+            font-size: 15px;
+            color: #1864ab;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            min-height: 48px;
+        }
+        #distanceBar .label {
+            font-weight: 600;
+            color: #1971c2;
+            text-transform: uppercase;
+            font-size: 12px;
+            letter-spacing: 0.5px;
+        }
+        #distanceBar .value {
+            font-size: 20px;
+            font-weight: 700;
+            color: #0b4f8a;
+        }
+        #distanceBar .value .unit {
+            font-size: 14px;
+            font-weight: 500;
+            color: #1971c2;
+            margin-left: 2px;
+        }
+        #distanceBar .sub {
+            font-size: 13px;
+            color: #1971c2;
+            opacity: 0.85;
+        }
+        #distanceBar.empty .value { color: #868e96; font-weight: 500; font-size: 15px; }
+
+        /* Блок дождевой зоны ITU-R */
+        #rainBar {
+            background: #e7f5ff;
+            border-bottom: 2px solid #a5d8ff;
+            padding: 12px 20px;
+            font-size: 15px;
+            color: #1864ab;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            min-height: 48px;
+        }
+        #rainBar .label {
+            font-weight: 600;
+            color: #1971c2;
+            text-transform: uppercase;
+            font-size: 12px;
+            letter-spacing: 0.5px;
+        }
+        #rainBar .zone-name {
+            font-size: 20px;
+            font-weight: 700;
+            color: #0b4f8a;
+        }
+        #rainBar .intensity {
+            font-size: 16px;
+            font-weight: 600;
+            color: #c92a2a;
+        }
+        #rainBar .intensity .unit {
+            font-size: 13px;
+            font-weight: 500;
+            color: #1971c2;
+            margin-left: 2px;
+        }
+        #rainBar .sub {
+            font-size: 12px;
+            color: #1971c2;
+            opacity: 0.85;
+        }
+        #rainBar .zone-unknown {
+            font-size: 15px;
+            color: #868e96;
+            font-weight: 500;
+        }
+        #rainBar .rain-toggle {
+            margin-left: auto;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            color: #1971c2;
+            cursor: pointer;
+            user-select: none;
+        }
+        #rainBar .rain-toggle input { cursor: pointer; }
+
+        .panel {
+            padding: 12px 20px; background: #f8f9fa;
+            border-top: 1px solid #dee2e6;
+            display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;
+        }
+        .field { display: flex; flex-direction: column; gap: 4px; }
+        .field label { font-size: 12px; font-weight: 600; color: #495057; }
+        .field input {
+            width: 110px; padding: 5px 8px;
+            border: 1px solid #ced4da; border-radius: 4px; font-size: 13px;
+        }
+        .field input:focus {
+            outline: none; border-color: #228be6;
+            box-shadow: 0 0 0 2px rgba(34, 139, 230, 0.2);
+        }
+        button {
+            padding: 7px 16px; background: #228be6; color: white;
+            border: none; border-radius: 4px; font-size: 13px;
+            font-weight: 600; cursor: pointer; transition: background 0.15s;
+        }
+        button:hover { background: #1c7ed6; }
+        button:disabled { background: #adb5bd; cursor: not-allowed; }
+        button.secondary { background: #6c757d; }
+        button.secondary:hover { background: #5a6268; }
+        .status {
+            padding: 10px 20px; background: #fff;
+            border-top: 1px solid #dee2e6; font-size: 13px;
+            color: #495057; min-height: 44px;
+            display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+        }
+        .status .badge {
+            display: inline-block; padding: 2px 10px;
+            border-radius: 12px; font-size: 12px; font-weight: 600;
+        }
+        .badge.visible { background: #d3f9d8; color: #2b8a3e; }
+        .badge.blocked { background: #ffe3e3; color: #c92a2a; }
+        .badge.info { background: #e7f5ff; color: #1864ab; }
+        .legend {
+            position: absolute; bottom: 80px; right: 20px;
+            background: white; padding: 10px 14px; border-radius: 6px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.15); font-size: 12px;
+            z-index: 1000; line-height: 1.8;
+        }
+        .legend .line {
+            display: inline-block; width: 24px; height: 4px;
+            margin-right: 6px; vertical-align: middle;
+        }
+        .legend .line.visible { background: #2b8a3e; }
+        .legend .line.blocked { background: #c92a2a; }
+        .legend .point {
+            display: inline-block; width: 10px; height: 10px;
+            border-radius: 50%; margin-right: 6px; vertical-align: middle;
+        }
+        .distance-label {
+            background: rgba(255, 255, 255, 0.92);
+            border: 1px solid #adb5bd; border-radius: 4px;
+            padding: 2px 6px; font-size: 11px; font-weight: 600;
+            color: #212529; white-space: nowrap;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2); text-align: center;
+        }
+        .distance-label.visible { border-color: #2b8a3e; color: #2b8a3e; }
+        .distance-label.blocked { border-color: #c92a2a; color: #c92a2a; }
+
+        #recommendations {
+            padding: 14px 20px; background: #fff9db;
+            border-top: 1px solid #ffec99;
+            font-size: 13px; color: #495057;
+            display: none;
+        }
+        #recommendations h4 {
+            margin-bottom: 10px; font-size: 14px; color: #856404;
+        }
+        #recommendations .rec-row {
+            display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 8px;
+        }
+        #recommendations .rec-item {
+            background: #fff; border: 1px solid #ffec99;
+            border-radius: 6px; padding: 8px 12px;
+            font-size: 13px; line-height: 1.5;
+            flex: 1 1 260px;
+        }
+        #recommendations .rec-item b { color: #212529; }
+        #recommendations .rec-item .val { color: #1864ab; font-weight: 600; }
+        #recommendations .note {
+            font-size: 12px; color: #856404; margin-top: 4px;
+        }
+
+        .leaflet-marker-draggable { cursor: grab; }
+        .leaflet-marker-draggable:active { cursor: grabbing; }
+    </style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div class="legend">
+    <div><span class="line visible"></span> Видимый участок</div>
+    <div><span class="line blocked"></span> Участок с препятствием</div>
+    <div><span class="point" style="background:#228be6;"></span> Начало</div>
+    <div><span class="point" style="background:#e8590c;"></span> Конец</div>
+</div>
+
+<!-- Панель расстояния -->
+<div id="distanceBar" class="empty">
+    <span class="label">Расстояние между точками:</span>
+    <span class="value" id="distanceValue">—</span>
+    <span class="sub" id="distanceSub"></span>
+</div>
+
+<!-- Блок дождевой зоны ITU-R -->
+<div id="rainBar">
+    <span class="label">Дождевая зона ITU-R:</span>
+    <span class="zone-name" id="zoneName">—</span>
+    <span class="intensity" id="zoneIntensity"></span>
+    <span class="sub" id="zoneSub"></span>
+    <label class="rain-toggle">
+        <input type="checkbox" id="rainLayerToggle" checked>
+        Показать слой осадков
+    </label>
+</div>
+
+<div class="panel">
+    <div class="field">
+        <label>Широта A</label>
+        <input type="number" id="latA" step="0.000001" placeholder="напр. 59.95">
+    </div>
+    <div class="field">
+        <label>Долгота A</label>
+        <input type="number" id="lngA" step="0.000001" placeholder="напр. 30.32">
+    </div>
+    <div class="field">
+        <label>Высота A (м)</label>
+        <input type="number" id="heightA" value="10" min="0" max="10000" step="0.5">
+    </div>
+
+    <div class="field">
+        <label>Широта B</label>
+        <input type="number" id="latB" step="0.000001" placeholder="напр. 59.90">
+    </div>
+    <div class="field">
+        <label>Долгота B</label>
+        <input type="number" id="lngB" step="0.000001" placeholder="напр. 30.40">
+    </div>
+    <div class="field">
+        <label>Высота B (м)</label>
+        <input type="number" id="heightB" value="10" min="0" max="10000" step="0.5">
+    </div>
+
+    <button id="analyzeBtn" disabled>Проверить видимость</button>
+    <button id="clearBtn" class="secondary">Очистить</button>
+</div>
+
+<div class="status" id="status">
+    <span>Нажмите на карту, чтобы выбрать начало и конец. Точки можно перетаскивать мышью.</span>
+</div>
+
+<div id="recommendations"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function() {
+    // ==================== Настройки ====================
+    const SAMPLES = 80;
+    const EARTH_RADIUS = 6371000;
+    const REFRACTION_K = 0.13;
+    const REQUEST_TIMEOUT = 20000;
+
+    const GEOAPIFY_API = 'https://api.geoapify.com/v1/geodata/elevation';
+    const GEOAPIFY_KEY = '1e08e467e12d404287b13f0c3eb27121';
+
+    const RAINVIEWER_API = 'https://api.rainviewer.com/public/weather-maps.json';
+
+    const SPB_LAT = 59.95;
+    const SPB_LNG = 30.316667;
+
+    // ==================== ITU-R P.837 дождевые зоны ====================
+    // Таблица интенсивностей R (мм/ч) для процента времени превышения
+    // Источник: ITU-R P.837-1
+    const ITU_RAIN_ZONES = {
+        A: { '1.0': 0.1, '0.3': 0.5, '0.1': 1,  '0.03': 2,  '0.01': 4,  '0.003': 7,  '0.001': 12 },
+        B: { '1.0': 0.2, '0.3': 1,   '0.1': 2,  '0.03': 4,  '0.01': 8,  '0.003': 14, '0.001': 22 },
+        C: { '1.0': 0.7, '0.3': 2.8, '0.1': 5,  '0.03': 9,  '0.01': 15, '0.003': 26, '0.001': 42 },
+        D: { '1.0': 1.2, '0.3': 4.5, '0.1': 8,  '0.03': 14, '0.01': 22, '0.003': 36, '0.001': 56 },
+        E: { '1.0': 2,   '0.3': 7,   '0.1': 12, '0.03': 20, '0.01': 30, '0.003': 48, '0.001': 70 },
+        F: { '1.0': 3,   '0.3': 10,  '0.1': 16, '0.03': 26, '0.01': 38, '0.003': 58, '0.001': 82 },
+        G: { '1.0': 4,   '0.3': 12,  '0.1': 20, '0.03': 32, '0.01': 46, '0.003': 68, '0.001': 95 },
+        H: { '1.0': 5,   '0.3': 14,  '0.1': 24, '0.03': 38, '0.01': 54, '0.003': 78, '0.001': 108 },
+        J: { '1.0': 6,   '0.3': 16,  '0.1': 28, '0.03': 44, '0.01': 62, '0.003': 88, '0.001': 120 },
+        K: { '1.0': 7,   '0.3': 18,  '0.1': 32, '0.03': 50, '0.01': 70, '0.003': 98, '0.001': 132 },
+        L: { '1.0': 8,   '0.3': 20,  '0.1': 36, '0.03': 56, '0.01': 78, '0.003': 108,'0.001': 145 },
+        M: { '1.0': 10,  '0.3': 24,  '0.1': 42, '0.03': 64, '0.01': 88, '0.003': 120,'0.001': 160 },
+        N: { '1.0': 12,  '0.3': 28,  '0.1': 48, '0.03': 72, '0.01': 98, '0.003': 132,'0.001': 175 },
+        P: { '1.0': 15,  '0.3': 32,  '0.1': 55, '0.03': 82, '0.01': 110,'0.003': 148,'0.001': 195 },
+        Q: { '1.0': 18,  '0.3': 36,  '0.1': 62, '0.03': 92, '0.01': 122,'0.003': 162,'0.001': 210 }
+    };
+
+    // Упрощённая карта зон ITU-R для европейской части России и сопредельных территорий.
+    // Формат: { latMin, latMax, lngMin, lngMax, zone }
+    // Основано на карте ITU-R P.837-7 (Rain climatic zones).
+    const RAIN_ZONE_REGIONS = [
+        // Северо-Запад России (включая Санкт-Петербург)
+        { latMin: 58, latMax: 62, lngMin: 27, lngMax: 35, zone: 'C' },
+        // Москва и центр
+        { latMin: 54, latMax: 58, lngMin: 35, lngMax: 42, zone: 'C' },
+        // Юг России (Краснодар, Ростов)
+        { latMin: 44, latMax: 48, lngMin: 37, lngMax: 42, zone: 'E' },
+        // Крым, Черноморское побережье
+        { latMin: 43, latMax: 46, lngMin: 32, lngMax: 40, zone: 'F' },
+        // Урал
+        { latMin: 55, latMax: 62, lngMin: 58, lngMax: 66, zone: 'C' },
+        // Сибирь (Новосибирск)
+        { latMin: 52, latMax: 58, lngMin: 78, lngMax: 88, zone: 'D' },
+        // Дальний Восток (Владивосток)
+        { latMin: 42, latMax: 48, lngMin: 130, lngMax: 140, zone: 'E' },
+        // Средняя Азия
+        { latMin: 38, latMax: 45, lngMin: 60, lngMax: 75, zone: 'E' },
+        // Европа (Германия, Польша)
+        { latMin: 48, latMax: 55, lngMin: 5, lngMax: 25, zone: 'C' },
+        // Скандинавия
+        { latMin: 55, latMax: 70, lngMin: 5, lngMax: 30, zone: 'C' }
+    ];
+
+    /**
+     * Определяет зону ITU-R по координатам.
+     * Возвращает { zone, intensity } или null, если зона не определена.
+     */
+    function getItuRainZone(lat, lng) {
+        for (const r of RAIN_ZONE_REGIONS) {
+            if (lat >= r.latMin && lat <= r.latMax &&
+                lng >= r.lngMin && lng <= r.lngMax) {
+                const zone = r.zone;
+                const table = ITU_RAIN_ZONES[zone];
+                return {
+                    zone: zone,
+                    intensity: table ? table['0.01'] : null
+                };
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Обновляет блок дождевой зоны ITU-R по текущей локации (центр карты или выбранная точка).
+     */
+    function updateRainZoneBar(lat, lng) {
+        const info = getItuRainZone(lat, lng);
+        const zoneNameEl = document.getElementById('zoneName');
+        const intensityEl = document.getElementById('zoneIntensity');
+        const subEl = document.getElementById('zoneSub');
+
+        if (!info) {
+            zoneNameEl.textContent = 'не определена';
+            zoneNameEl.className = 'zone-unknown';
+            intensityEl.textContent = '';
+            subEl.textContent = 'для данной локации нет данных ITU-R';
+            return;
+        }
+
+        zoneNameEl.textContent = `Зона ${info.zone}`;
+        zoneNameEl.className = 'zone-name';
+
+        if (info.intensity !== null) {
+            intensityEl.innerHTML = `R₀.₀₁ = ${info.intensity} <span class="unit">мм/ч</span>`;
+        } else {
+            intensityEl.textContent = '';
+        }
+        subEl.textContent = 'ITU-R P.837, превышение 0.01% времени';
+    }
+
+    // ==================== Инициализация карты ====================
+    const map = L.map('map').setView([SPB_LAT, SPB_LNG], 10);
+
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '© OpenStreetMap contributors',
+        maxZoom: 19
+    }).addTo(map);
+
+    // ==================== Состояние ====================
+    let pointA = null;
+    let pointB = null;
+    let markerA = null;
+    let markerB = null;
+    let sightLineLayer = null;
+    let obstructionMarker = null;
+    let distanceLabelsLayer = null;
+
+    let rainTileLayer = null;
+    let rainLayerVisible = true;
+
+    // ==================== UI ====================
+    const statusEl = document.getElementById('status');
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const heightAInput = document.getElementById('heightA');
+    const heightBInput = document.getElementById('heightB');
+    const latAInput = document.getElementById('latA');
+    const lngAInput = document.getElementById('lngA');
+    const latBInput = document.getElementById('latB');
+    const lngBInput = document.getElementById('lngB');
+    const recEl = document.getElementById('recommendations');
+    const distanceBar = document.getElementById('distanceBar');
+    const distanceValue = document.getElementById('distanceValue');
+    const distanceSub = document.getElementById('distanceSub');
+    const rainLayerToggle = document.getElementById('rainLayerToggle');
+
+    // ==================== Вспомогательные функции ====================
+
+    function haversineDistance(lat1, lon1, lat2, lon2) {
+        const toRad = Math.PI / 180;
+        const dLat = (lat2 - lat1) * toRad;
+        const dLon = (lon2 - lon1) * toRad;
+        const a = Math.sin(dLat/2)**2 +
+                  Math.cos(lat1*toRad) * Math.cos(lat2*toRad) * Math.sin(dLon/2)**2;
+        return 2 * EARTH_RADIUS * Math.asin(Math.sqrt(a));
+    }
+
+    function interpolateGreatCircle(lat1, lon1, lat2, lon2, fraction) {
+        const toRad = Math.PI / 180;
+        const toDeg = 180 / Math.PI;
+        const φ1 = lat1 * toRad, λ1 = lon1 * toRad;
+        const φ2 = lat2 * toRad, λ2 = lon2 * toRad;
+        const Δφ = φ2 - φ1;
+        const Δλ = λ2 - λ1;
+        const a = Math.sin(Δφ/2)**2 + Math.cos(φ1)*Math.cos(φ2)*Math.sin(Δλ/2)**2;
+        const δ = 2 * Math.asin(Math.sqrt(a));
+        if (δ === 0) return { lat: lat1, lng: lon1 };
+        const A = Math.sin((1-fraction)*δ) / Math.sin(δ);
+        const B = Math.sin(fraction*δ) / Math.sin(δ);
+        const x = A * Math.cos(φ1) * Math.cos(λ1) + B * Math.cos(φ2) * Math.cos(λ2);
+        const y = A * Math.cos(φ1) * Math.sin(λ1) + B * Math.cos(φ2) * Math.sin(λ2);
+        const z = A * Math.sin(φ1) + B * Math.sin(φ2);
+        return {
+            lat: Math.atan2(z, Math.sqrt(x*x + y*y)) * toDeg,
+            lng: Math.atan2(y, x) * toDeg
+        };
+    }
+
+    async function fetchWithTimeout(url, options = {}, timeout = REQUEST_TIMEOUT) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeout);
+        try {
+            const resp = await fetch(url, { ...options, signal: controller.signal });
+            clearTimeout(timer);
+            return resp;
+        } catch (e) {
+            clearTimeout(timer);
+            if (e.name === 'AbortError') {
+                throw new Error('Превышено время ожидания запроса');
+            }
+            throw e;
+        }
+    }
+
+    async function fetchElevations(points) {
+        const results = [];
+        const BATCH_SIZE = 500;
+        for (let i = 0; i < points.length; i += BATCH_SIZE) {
+            const batch = points.slice(i, i + BATCH_SIZE);
+            const locations = batch.map(p => [p.lng, p.lat]);
+            const url = `${GEOAPIFY_API}?apiKey=${GEOAPIFY_KEY}`;
+            const resp = await fetchWithTimeout(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ locations, units: 'metric', format: 'json' })
+            });
+            if (!resp.ok) {
+                const text = await resp.text().catch(() => '');
+                throw new Error(`Geoapify HTTP ${resp.status}: ${text.slice(0, 200)}`);
+            }
+            const data = await resp.json();
+            if (!data.results || !Array.isArray(data.results)) {
+                throw new Error('Geoapify: в ответе отсутствует поле results');
+            }
+            for (const r of data.results) {
+                results.push(r.elevation !== undefined ? r.elevation : null);
+            }
+            if (i + BATCH_SIZE < points.length) {
+                await new Promise(r => setTimeout(r, 500));
+            }
+        }
+        return results;
+    }
+
+    // ==================== Дождевой слой RainViewer ====================
+
+    async function initRainLayer() {
+        try {
+            const resp = await fetchWithTimeout(RAINVIEWER_API);
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const data = await resp.json();
+            if (!data.radar || !data.radar.past || !Array.isArray(data.radar.past) || data.radar.past.length === 0) {
+                throw new Error('Нет данных радара');
+            }
+            const frame = data.radar.past[data.radar.past.length - 1];
+            const tileUrl = `https://tile.rainviewer.com${frame.path}/256/{z}/{x}/{y}/2/1_1.png`;
+
+            rainTileLayer = L.tileLayer(tileUrl, {
+                attribution: '© RainViewer',
+                opacity: 0.6,
+                zIndex: 500
+            });
+
+            if (rainLayerVisible) rainTileLayer.addTo(map);
+        } catch (e) {
+            console.warn('Не удалось загрузить слой RainViewer:', e.message);
+        }
+    }
+
+    function toggleRainLayer() {
+        rainLayerVisible = rainLayerToggle.checked;
+        if (!rainTileLayer) return;
+        if (rainLayerVisible) rainTileLayer.addTo(map);
+        else map.removeLayer(rainTileLayer);
+    }
+
+    // ==================== Расчёт видимости ====================
+
+    function computeLineOfSight(profile, heightA, heightB) {
+        const n = profile.length;
+        const totalDist = haversineDistance(
+            profile[0].lat, profile[0].lng,
+            profile[n-1].lat, profile[n-1].lng
+        );
+        const segDist = totalDist / (n - 1);
+
+        const effectiveGround = [];
+        for (let i = 0; i < n; i++) {
+            const d = i * segDist;
+            const curvatureDrop = (1 - REFRACTION_K) * d * d / (2 * EARTH_RADIUS);
+            const groundElev = profile[i].elevation !== null ? profile[i].elevation : 0;
+            effectiveGround.push(groundElev - curvatureDrop);
+        }
+
+        const eyeA = effectiveGround[0] + heightA;
+        const eyeB = effectiveGround[n-1] + heightB;
+
+        function sightHeightAt(i) {
+            const t = i / (n - 1);
+            return eyeA + (eyeB - eyeA) * t;
+        }
+
+        const visibility = [];
+        let firstObstruction = null;
+
+        for (let i = 0; i < n; i++) {
+            const sightH = sightHeightAt(i);
+            const groundH = effectiveGround[i];
+            const isVisible = sightH >= groundH - 0.01;
+            visibility.push(isVisible);
+            if (!isVisible && firstObstruction === null) {
+                firstObstruction = {
+                    index: i,
+                    distance: i * segDist,
+                    groundElev: profile[i].elevation,
+                    sightHeight: sightH,
+                    lat: profile[i].lat,
+                    lng: profile[i].lng
+                };
+            }
+        }
+
+        const segments = [];
+        let segStart = 0;
+        for (let i = 1; i <= n; i++) {
+            if (i === n || visibility[i] !== visibility[segStart]) {
+                segments.push({
+                    startIdx: segStart,
+                    endIdx: i - 1,
+                    visible: visibility[segStart],
+                    startDistance: segStart * segDist,
+                    endDistance: (i - 1) * segDist
+                });
+                segStart = i;
+            }
+        }
+
+        const hasLineOfSight = visibility[n-1] && firstObstruction === null;
+
+        return {
+            visible: hasLineOfSight,
+            segments,
+            obstruction: firstObstruction,
+            distance: totalDist,
+            profile,
+            visibility,
+            segDist,
+            effectiveGround
+        };
+    }
+
+    function computeRecommendations(result, heightA, heightB) {
+        const profile = result.profile;
+        const n = profile.length;
+        const effectiveGround = result.effectiveGround;
+        const MARGIN = 0.1;
+
+        const ground0 = effectiveGround[0];
+        const groundN = effectiveGround[n-1];
+
+        let minHeightA = -Infinity;
+        let minHeightB = -Infinity;
+        const EPS = 1e-9;
+
+        for (let i = 0; i < n; i++) {
+            const t = i / (n - 1);
+            const rhs = effectiveGround[i] + MARGIN - ground0 * (1 - t) - groundN * t;
+
+            if (1 - t > EPS) {
+                const needA = (rhs - heightB * t) / (1 - t);
+                if (needA > minHeightA) minHeightA = needA;
+            }
+            if (t > EPS) {
+                const needB = (rhs - heightA * (1 - t)) / t;
+                if (needB > minHeightB) minHeightB = needB;
+            }
+        }
+
+        minHeightA = Math.max(0, minHeightA);
+        minHeightB = Math.max(0, minHeightB);
+
+        const constraints = [];
+        for (let i = 0; i < n; i++) {
+            const t = i / (n - 1);
+            const rhs = effectiveGround[i] + MARGIN - ground0 * (1 - t) - groundN * t;
+            constraints.push({ t, rhs });
+        }
+
+        let bestSum = Infinity;
+        for (let i = 0; i < constraints.length; i++) {
+            for (let j = i; j < constraints.length; j++) {
+                const c1 = constraints[i];
+                const c2 = constraints[j];
+                const det = (1 - c1.t) * c2.t - (1 - c2.t) * c1.t;
+                if (Math.abs(det) < 1e-12) continue;
+                const hA = (c1.rhs * c2.t - c2.rhs * c1.t) / det;
+                const hB = ((1 - c1.t) * c2.rhs - (1 - c2.t) * c1.rhs) / det;
+                if (hA >= -1e-9 && hB >= -1e-9) {
+                    let ok = true;
+                    for (const c of constraints) {
+                        if (hA * (1 - c.t) + hB * c.t < c.rhs - 1e-9) {
+                            ok = false; break;
+                        }
+                    }
+                    if (ok) {
+                        const sum = Math.max(0, hA) + Math.max(0, hB);
+                        if (sum < bestSum) bestSum = sum;
+                    }
+                }
+            }
+        }
+        if (minHeightB < Infinity) bestSum = Math.min(bestSum, minHeightB);
+        if (minHeightA < Infinity) bestSum = Math.min(bestSum, minHeightA);
+
+        return {
+            minHeightA: isFinite(minHeightA) ? Math.max(0, minHeightA) : null,
+            minHeightB: isFinite(minHeightB) ? Math.max(0, minHeightB) : null,
+            minSum: isFinite(bestSum) ? bestSum : null
+        };
+    }
+
+    // ==================== Панель расстояния ====================
+
+    function formatDistanceShort(meters) {
+        const m = Math.round(meters);
+        return m.toLocaleString('ru-RU');
+    }
+
+    function updateDistanceBar() {
+        if (pointA && pointB) {
+            const distM = haversineDistance(pointA.lat, pointA.lng, pointB.lat, pointB.lng);
+            const mStr = formatDistanceShort(distM);
+            distanceValue.innerHTML = `${mStr} <span class="unit">м</span>`;
+            distanceBar.classList.remove('empty');
+
+            if (distM >= 1000) {
+                distanceSub.textContent = `(${(distM / 1000).toFixed(2)} км)`;
+            } else {
+                distanceSub.textContent = '';
+            }
+        } else {
+            distanceValue.textContent = '—';
+            distanceSub.textContent = '';
+            distanceBar.classList.add('empty');
+        }
+    }
+
+    // ==================== Отрисовка ====================
+
+    function createDraggableMarker(latlng, color, which) {
+        const icon = L.divIcon({
+            className: '',
+            html: `<div style="
+                width: 20px; height: 20px; border-radius: 50%;
+                background: ${color}; border: 2px solid #fff;
+                box-shadow: 0 1px 4px rgba(0,0,0,0.4);
+                cursor: grab;
+            "></div>`,
+            iconSize: [20, 20],
+            iconAnchor: [10, 10]
+        });
+
+        const marker = L.marker(latlng, {
+            draggable: true,
+            icon: icon,
+            zIndexOffset: 1000
+        }).addTo(map);
+
+        marker.on('dragstart', function() {
+            if (marker.getElement()) marker.getElement().style.opacity = '0.7';
+        });
+
+        marker.on('dragend', function(evt) {
+            if (marker.getElement()) marker.getElement().style.opacity = '1';
+            const pos = evt.target.getLatLng();
+            if (which === 'A') {
+                pointA = { lat: pos.lat, lng: pos.lng };
+                latAInput.value = pos.lat.toFixed(6);
+                lngAInput.value = pos.lng.toFixed(6);
+            } else {
+                pointB = { lat: pos.lat, lng: pos.lng };
+                latBInput.value = pos.lat.toFixed(6);
+                lngBInput.value = pos.lng.toFixed(6);
+            }
+
+            updateDistanceBar();
+            updateRainZoneBar(pos.lat, pos.lng);
+
+            if (sightLineLayer) {
+                clearSightLine();
+                recEl.style.display = 'none';
+                statusEl.innerHTML = '<span>Точка перемещена. Нажмите «Проверить видимость»</span>';
+            }
+            updateMarkersPopups();
+        });
+
+        return marker;
+    }
+
+    function updateMarkersPopups() {
+        if (pointA && pointB) {
+            const distM = haversineDistance(pointA.lat, pointA.lng, pointB.lat, pointB.lng);
+            const distStr = `${Math.round(distM).toLocaleString('ru-RU')} м`;
+            if (markerA) markerA.setPopupContent(`Начало<br>Расстояние до конца: <b>${distStr}</b>`);
+            if (markerB) markerB.setPopupContent(`Конец<br>Расстояние до начала: <b>${distStr}</b>`);
+        } else {
+            if (markerA) markerA.setPopupContent('Начало');
+            if (markerB) markerB.setPopupContent('Конец');
+        }
+    }
+
+    function renderMarkers() {
+        if (markerA) { map.removeLayer(markerA); markerA = null; }
+        if (markerB) { map.removeLayer(markerB); markerB = null; }
+
+        if (pointA) {
+            markerA = createDraggableMarker([pointA.lat, pointA.lng], '#228be6', 'A');
+            markerA.bindPopup('Начало');
+        }
+        if (pointB) {
+            markerB = createDraggableMarker([pointB.lat, pointB.lng], '#e8590c', 'B');
+            markerB.bindPopup('Конец');
+        }
+
+        updateMarkersPopups();
+    }
+
+    function clearSightLine() {
+        if (sightLineLayer) { map.removeLayer(sightLineLayer); sightLineLayer = null; }
+        if (obstructionMarker) { map.removeLayer(obstructionMarker); obstructionMarker = null; }
+        if (distanceLabelsLayer) { map.removeLayer(distanceLabelsLayer); distanceLabelsLayer = null; }
+    }
+
+    function formatDistance(meters) {
+        const m = Math.round(meters);
+        const mStr = `${m.toLocaleString('ru-RU')} м`;
+        if (meters >= 1000) {
+            return `${mStr} (${(meters / 1000).toFixed(2)} км)`;
+        }
+        return mStr;
+    }
+
+    function renderSightLine(result) {
+        clearSightLine();
+
+        const profile = result.profile;
+        const segments = result.segments;
+        const lineGroup = L.layerGroup();
+        const labelsGroup = L.layerGroup();
+
+        for (const seg of segments) {
+            const coords = [];
+            for (let i = seg.startIdx; i <= seg.endIdx; i++) {
+                coords.push([profile[i].lat, profile[i].lng]);
+            }
+            if (coords.length < 2) continue;
+            const polyline = L.polyline(coords, {
+                color: seg.visible ? '#2b8a3e' : '#c92a2a',
+                weight: 4, opacity: 0.9,
+                dashArray: seg.visible ? null : '8, 6'
+            });
+            lineGroup.addLayer(polyline);
+
+            const midIdx = Math.floor((seg.startIdx + seg.endIdx) / 2);
+            const midPoint = profile[midIdx];
+            const segLength = seg.endDistance - seg.startDistance;
+            const segLenStr = formatDistance(segLength);
+
+            const label = L.marker([midPoint.lat, midPoint.lng], {
+                icon: L.divIcon({
+                    className: '',
+                    html: `<div class="distance-label ${seg.visible ? 'visible' : 'blocked'}">${segLenStr}</div>`,
+                    iconSize: [0, 0], iconAnchor: [0, 0]
+                }),
+                interactive: false
+            });
+            labelsGroup.addLayer(label);
+        }
+
+        const n = profile.length;
+        const midIdx = Math.floor(n / 2);
+        const midPoint = profile[midIdx];
+        const totalStr = formatDistance(result.distance);
+
+        const totalLabel = L.marker([midPoint.lat, midPoint.lng], {
+            icon: L.divIcon({
+                className: '',
+                html: `<div class="distance-label" style="background:#e7f5ff;border-color:#1864ab;color:#1864ab;font-size:12px;padding:3px 8px;">${totalStr}</div>`,
+                iconSize: [0, 0], iconAnchor: [0, 0]
+            }),
+            interactive: false
+        });
+        labelsGroup.addLayer(totalLabel);
+
+        lineGroup.addTo(map);
+        sightLineLayer = lineGroup;
+        labelsGroup.addTo(map);
+        distanceLabelsLayer = labelsGroup;
+
+        if (result.obstruction) {
+            const obs = result.obstruction;
+            obstructionMarker = L.circleMarker([obs.lat, obs.lng], {
+                radius: 7, fillColor: '#c92a2a', color: '#fff',
+                weight: 2, fillOpacity: 1
+            }).addTo(map).bindPopup(
+                `Точка препятствия<br>` +
+                `Расстояние от начала: <b>${formatDistance(obs.distance)}</b><br>` +
+                `Высота земли: ${obs.groundElev?.toFixed(1) ?? 'неизвестно'} м<br>` +
+                `Высота линии видимости: ${obs.sightHeight.toFixed(1)} м`
+            );
+        }
+    }
+
+    function updateStatus(result) {
+        if (!result) {
+            statusEl.innerHTML = '<span>Нажмите на карту, чтобы выбрать начало и конец. Точки можно перетаскивать мышью.</span>';
+            return;
+        }
+
+        const distStr = formatDistance(result.distance);
+        let html = '';
+
+        if (result.visible) {
+            html += `<span class="badge visible">✓ Прямая видимость есть</span>`;
+            html += `<span>Расстояние: <b>${distStr}</b></span>`;
+            html += `<span>Препятствий на пути нет</span>`;
+        } else {
+            html += `<span class="badge blocked">✗ Прямой видимости нет</span>`;
+            html += `<span>Расстояние: <b>${distStr}</b></span>`;
+            if (result.obstruction) {
+                const obs = result.obstruction;
+                html += `<span>Первое препятствие на <b>${formatDistance(obs.distance)}</b></span>`;
+                html += `<span>Высота земли ${obs.groundElev?.toFixed(0) ?? '?'} м, высота линии видимости ${obs.sightHeight.toFixed(0)} м</span>`;
+            }
+        }
+
+        statusEl.innerHTML = html;
+    }
+
+    function renderRecommendations(rec, currentA, currentB) {
+        if (!rec) {
+            recEl.style.display = 'none';
+            return;
+        }
+        recEl.style.display = 'block';
+        let html = '<h4>Рекомендации по высоте для обеспечения прямой видимости</h4>';
+        html += '<div class="rec-row">';
+        if (rec.minHeightA !== null) {
+            html += `<div class="rec-item">
+                При текущей высоте конца (<b>${currentB.toFixed(1)} м</b>) поднимите начало до
+                <span class="val">${rec.minHeightA.toFixed(1)} м</span> (сейчас ${currentA.toFixed(1)} м)
+            </div>`;
+        }
+        if (rec.minHeightB !== null) {
+            html += `<div class="rec-item">
+                При текущей высоте начала (<b>${currentA.toFixed(1)} м</b>) поднимите конец до
+                <span class="val">${rec.minHeightB.toFixed(1)} м</span> (сейчас ${currentB.toFixed(1)} м)
+            </div>`;
+        }
+        if (rec.minSum !== null) {
+            html += `<div class="rec-item">
+                Минимальная суммарная высота (распределённая между точками):
+                <span class="val">${rec.minSum.toFixed(1)} м</span>
+            </div>`;
+        }
+        html += '</div>';
+        html += '<div class="note">Расчёт с учётом кривизны Земли и атмосферной рефракции (k=0.13). Рекомендации носят ориентировочный характер.</div>';
+        recEl.innerHTML = html;
+    }
+
+    // ==================== Основной процесс ====================
+
+    async function analyze() {
+        if (!pointA || !pointB) return;
+
+        if (GEOAPIFY_KEY === 'YOUR_GEOAPIFY_API_KEY') {
+            statusEl.innerHTML =
+                '<span class="badge blocked">Ошибка</span>' +
+                '<span>Вставьте свой API-ключ Geoapify в переменную GEOAPIFY_KEY</span>';
+            return;
+        }
+
+        analyzeBtn.disabled = true;
+        analyzeBtn.textContent = 'Анализ...';
+        statusEl.innerHTML = '<span class="badge info">Получение данных о высотах...</span>';
+        recEl.style.display = 'none';
+
+        try {
+            const heightA = parseFloat(heightAInput.value) || 0;
+            const heightB = parseFloat(heightBInput.value) || 0;
+
+            const samples = [];
+            for (let i = 0; i < SAMPLES; i++) {
+                const t = i / (SAMPLES - 1);
+                samples.push(interpolateGreatCircle(
+                    pointA.lat, pointA.lng,
+                    pointB.lat, pointB.lng,
+                    t
+                ));
+            }
+
+            const elevations = await fetchElevations(samples);
+            const profile = samples.map((p, i) => ({
+                lat: p.lat,
+                lng: p.lng,
+                elevation: elevations[i]
+            }));
+
+            const validCount = profile.filter(p => p.elevation !== null).length;
+            if (validCount < 2) {
+                throw new Error('Для этого района нет данных о высотах');
+            }
+
+            const result = computeLineOfSight(profile, heightA, heightB);
+            renderSightLine(result);
+            updateStatus(result);
+
+            if (!result.visible) {
+                const rec = computeRecommendations(result, heightA, heightB);
+                renderRecommendations(rec, heightA, heightB);
+            } else {
+                recEl.style.display = 'none';
+            }
+
+        } catch (err) {
+            console.error('Ошибка анализа:', err);
+            statusEl.innerHTML =
+                `<span class="badge blocked">Ошибка</span>` +
+                `<span>${err.message}</span>`;
+            clearSightLine();
+            recEl.style.display = 'none';
+        } finally {
+            analyzeBtn.disabled = false;
+            analyzeBtn.textContent = 'Проверить видимость';
+        }
+    }
+
+    // ==================== Обработчики событий ====================
+
+    map.on('click', function(e) {
+        const latlng = e.latlng;
+
+        if (!pointA) {
+            pointA = { lat: latlng.lat, lng: latlng.lng };
+            latAInput.value = latlng.lat.toFixed(6);
+            lngAInput.value = latlng.lng.toFixed(6);
+            renderMarkers();
+            statusEl.innerHTML = '<span>Начало выбрано, нажмите на карту, чтобы выбрать конец</span>';
+        } else if (!pointB) {
+            pointB = { lat: latlng.lat, lng: latlng.lng };
+            latBInput.value = latlng.lat.toFixed(6);
+            lngBInput.value = latlng.lng.toFixed(6);
+            renderMarkers();
+            analyzeBtn.disabled = false;
+            statusEl.innerHTML = '<span>Обе точки выбраны, нажмите «Проверить видимость»</span>';
+        } else {
+            clearSightLine();
+            pointA = { lat: latlng.lat, lng: latlng.lng };
+            pointB = null;
+            latAInput.value = latlng.lat.toFixed(6);
+            lngAInput.value = latlng.lng.toFixed(6);
+            latBInput.value = '';
+            lngBInput.value = '';
+            renderMarkers();
+            analyzeBtn.disabled = true;
+            recEl.style.display = 'none';
+            statusEl.innerHTML = '<span>Начало выбрано заново, нажмите на карту, чтобы выбрать конец</span>';
+        }
+        updateDistanceBar();
+        updateRainZoneBar(latlng.lat, latlng.lng);
+    });
+
+    function updatePointFromInputs(which) {
+        const latInput = which === 'A' ? latAInput : latBInput;
+        const lngInput = which === 'A' ? lngAInput : lngBInput;
+        const lat = parseFloat(latInput.value);
+        const lng = parseFloat(lngInput.value);
+
+        if (isNaN(lat) || isNaN(lng)) {
+            if (which === 'A') {
+                if (latAInput.value === '' && lngAInput.value === '') pointA = null;
+            } else {
+                if (latBInput.value === '' && lngBInput.value === '') pointB = null;
+            }
+            updateDistanceBar();
+            return;
+        }
+        if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
+
+        const newPoint = { lat, lng };
+        if (which === 'A') {
+            pointA = newPoint;
+        } else {
+            pointB = newPoint;
+        }
+        renderMarkers();
+        updateRainZoneBar(lat, lng);
+
+        if (pointA && pointB) {
+            analyzeBtn.disabled = false;
+        } else {
+            analyzeBtn.disabled = true;
+        }
+
+        if (sightLineLayer) {
+            clearSightLine();
+            recEl.style.display = 'none';
+            statusEl.innerHTML = '<span>Координаты изменены. Нажмите «Проверить видимость»</span>';
+        }
+
+        updateDistanceBar();
+    }
+
+    [latAInput, lngAInput].forEach(el => {
+        el.addEventListener('input', () => updatePointFromInputs('A'));
+        el.addEventListener('change', () => updatePointFromInputs('A'));
+    });
+    [latBInput, lngBInput].forEach(el => {
+        el.addEventListener('input', () => updatePointFromInputs('B'));
+        el.addEventListener('change', () => updatePointFromInputs('B'));
+    });
+
+    analyzeBtn.addEventListener('click', analyze);
+
+    clearBtn.addEventListener('click', function() {
+        pointA = null;
+        pointB = null;
+        latAInput.value = '';
+        lngAInput.value = '';
+        latBInput.value = '';
+        lngBInput.value = '';
+        renderMarkers();
+        clearSightLine();
+        analyzeBtn.disabled = true;
+        recEl.style.display = 'none';
+        statusEl.innerHTML = '<span>Нажмите на карту, чтобы выбрать начало и конец. Точки можно перетаскивать мышью.</span>';
+        updateDistanceBar();
+        updateRainZoneBar(SPB_LAT, SPB_LNG);
+    });
+
+    rainLayerToggle.addEventListener('change', toggleRainLayer);
+
+    // Обновление зоны при перемещении карты
+    map.on('moveend', function() {
+        const c = map.getCenter();
+        updateRainZoneBar(c.lat, c.lng);
+    });
+
+    // Первичное обновление
+    updateDistanceBar();
+    updateRainZoneBar(SPB_LAT, SPB_LNG);
+    initRainLayer();
+
+})();
+</script>
+</body>
+</html>
