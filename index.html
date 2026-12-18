@@ -2,16 +2,19 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Анализ прямой видимости — проверка рельефа</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            -webkit-text-size-adjust: 100%;
+        }
 
         #map { height: 50vh; width: 100%; }
 
-        /* Панель расстояния */
+        /* ===== Панель расстояния ===== */
         #distanceBar {
             background: #e7f5ff;
             border-top: 2px solid #a5d8ff;
@@ -50,7 +53,7 @@
         }
         #distanceBar.empty .value { color: #868e96; font-weight: 500; font-size: 15px; }
 
-        /* Блок дождевой зоны ITU-R */
+        /* ===== Блок дождевой зоны ITU-R ===== */
         #rainBar {
             background: #e7f5ff;
             border-bottom: 2px solid #a5d8ff;
@@ -108,6 +111,7 @@
         }
         #rainBar .rain-toggle input { cursor: pointer; }
 
+        /* ===== Панель координат ===== */
         .panel {
             padding: 12px 20px; background: #f8f9fa;
             border-top: 1px solid #dee2e6;
@@ -116,22 +120,26 @@
         .field { display: flex; flex-direction: column; gap: 4px; }
         .field label { font-size: 12px; font-weight: 600; color: #495057; }
         .field input {
-            width: 110px; padding: 5px 8px;
+            width: 110px; padding: 6px 8px;
             border: 1px solid #ced4da; border-radius: 4px; font-size: 13px;
+            -webkit-appearance: none;
         }
         .field input:focus {
             outline: none; border-color: #228be6;
             box-shadow: 0 0 0 2px rgba(34, 139, 230, 0.2);
         }
         button {
-            padding: 7px 16px; background: #228be6; color: white;
+            padding: 8px 16px; background: #228be6; color: white;
             border: none; border-radius: 4px; font-size: 13px;
             font-weight: 600; cursor: pointer; transition: background 0.15s;
+            -webkit-tap-highlight-color: transparent;
         }
         button:hover { background: #1c7ed6; }
         button:disabled { background: #adb5bd; cursor: not-allowed; }
         button.secondary { background: #6c757d; }
         button.secondary:hover { background: #5a6268; }
+
+        /* ===== Строка статуса ===== */
         .status {
             padding: 10px 20px; background: #fff;
             border-top: 1px solid #dee2e6; font-size: 13px;
@@ -145,11 +153,14 @@
         .badge.visible { background: #d3f9d8; color: #2b8a3e; }
         .badge.blocked { background: #ffe3e3; color: #c92a2a; }
         .badge.info { background: #e7f5ff; color: #1864ab; }
+
+        /* ===== Легенда ===== */
         .legend {
             position: absolute; bottom: 80px; right: 20px;
             background: white; padding: 10px 14px; border-radius: 6px;
             box-shadow: 0 2px 8px rgba(0,0,0,0.15); font-size: 12px;
             z-index: 1000; line-height: 1.8;
+            transition: transform 0.2s, opacity 0.2s;
         }
         .legend .line {
             display: inline-block; width: 24px; height: 4px;
@@ -161,6 +172,32 @@
             display: inline-block; width: 10px; height: 10px;
             border-radius: 50%; margin-right: 6px; vertical-align: middle;
         }
+        .legend-toggle {
+            display: none;
+            position: absolute;
+            bottom: 80px; right: 20px;
+            z-index: 1001;
+            background: #fff;
+            border: 1px solid #ced4da;
+            border-radius: 50%;
+            width: 34px; height: 34px;
+            font-size: 16px;
+            color: #495057;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            line-height: 1;
+        }
+        .legend.collapsed {
+            transform: scale(0);
+            opacity: 0;
+            pointer-events: none;
+        }
+        .legend-toggle.visible { display: flex; }
+
+        /* ===== Подписи расстояний на линии ===== */
         .distance-label {
             background: rgba(255, 255, 255, 0.92);
             border: 1px solid #adb5bd; border-radius: 4px;
@@ -171,6 +208,7 @@
         .distance-label.visible { border-color: #2b8a3e; color: #2b8a3e; }
         .distance-label.blocked { border-color: #c92a2a; color: #c92a2a; }
 
+        /* ===== Рекомендации ===== */
         #recommendations {
             padding: 14px 20px; background: #fff9db;
             border-top: 1px solid #ffec99;
@@ -195,15 +233,146 @@
             font-size: 12px; color: #856404; margin-top: 4px;
         }
 
-        .leaflet-marker-draggable { cursor: grab; }
+        /* ===== Перетаскиваемый маркер ===== */
+        .leaflet-marker-draggable {
+            cursor: grab;
+            touch-action: none; /* важно для touch-перетаскивания */
+        }
         .leaflet-marker-draggable:active { cursor: grabbing; }
+
+        /* ==================== МОБИЛЬНАЯ АДАПТАЦИЯ ==================== */
+
+        /* Планшеты и крупные телефоны */
+        @media (max-width: 768px) {
+            #map { height: 45vh; }
+
+            #distanceBar, #rainBar {
+                padding: 10px 14px;
+                font-size: 14px;
+                gap: 10px;
+                min-height: 44px;
+            }
+            #distanceBar .label,
+            #rainBar .label { font-size: 11px; }
+            #distanceBar .value { font-size: 18px; }
+            #rainBar .zone-name { font-size: 18px; }
+            #rainBar .intensity { font-size: 14px; }
+
+            .panel {
+                padding: 10px 14px;
+                gap: 10px;
+            }
+            .field input {
+                width: 100px;
+                font-size: 13px;
+                padding: 7px 8px;
+            }
+            button {
+                padding: 8px 14px;
+                font-size: 13px;
+            }
+
+            .legend { bottom: 60px; right: 12px; padding: 8px 12px; font-size: 11px; }
+            .legend-toggle { bottom: 60px; right: 12px; }
+        }
+
+        /* Телефоны */
+        @media (max-width: 640px) {
+            #map { height: 42vh; }
+
+            #distanceBar, #rainBar {
+                padding: 8px 12px;
+                font-size: 13px;
+                gap: 8px;
+                min-height: 40px;
+            }
+            #distanceBar .label,
+            #rainBar .label { font-size: 10px; }
+            #distanceBar .value { font-size: 16px; }
+            #distanceBar .value .unit { font-size: 12px; }
+            #rainBar .zone-name { font-size: 16px; }
+            #rainBar .intensity { font-size: 13px; }
+            #rainBar .intensity .unit { font-size: 11px; }
+            #rainBar .sub,
+            #distanceBar .sub { font-size: 11px; }
+
+            /* Сетка полей: 2 колонки */
+            .panel {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 8px;
+                padding: 10px 12px;
+            }
+            .panel .field { min-width: 0; }
+            .panel .field input {
+                width: 100%;
+                font-size: 13px;
+                padding: 8px 8px;
+            }
+            .panel .field label { font-size: 11px; }
+
+            .panel button {
+                grid-column: span 1;
+                width: 100%;
+                padding: 9px 8px;
+                font-size: 13px;
+            }
+
+            .status {
+                padding: 8px 12px;
+                font-size: 12px;
+                gap: 8px;
+                min-height: 40px;
+            }
+            .status .badge { font-size: 11px; padding: 2px 8px; }
+
+            #recommendations { padding: 12px 12px; }
+            #recommendations h4 { font-size: 13px; }
+            #recommendations .rec-item {
+                font-size: 12px;
+                padding: 6px 10px;
+                flex: 1 1 100%;
+            }
+            #recommendations .note { font-size: 11px; }
+
+            /* Легенда — сворачиваемая, кнопка видна */
+            .legend-toggle { display: flex; }
+            .legend {
+                bottom: 60px;
+                right: 12px;
+                padding: 8px 10px;
+                font-size: 11px;
+                max-width: 160px;
+            }
+            .legend .line { width: 18px; }
+            .legend .point { width: 8px; height: 8px; }
+
+            .distance-label {
+                font-size: 10px;
+                padding: 1px 4px;
+            }
+
+            .rain-toggle { font-size: 11px; }
+        }
+
+        /* Очень маленькие телефоны */
+        @media (max-width: 400px) {
+            #map { height: 40vh; }
+            #distanceBar .value { font-size: 15px; }
+            #rainBar .zone-name { font-size: 15px; }
+            .panel { gap: 6px; }
+            .panel button { font-size: 12px; padding: 8px 4px; }
+        }
     </style>
 </head>
 <body>
 
 <div id="map"></div>
 
-<div class="legend">
+<!-- Кнопка-переключатель легенды (видна только на мобильных) -->
+<button class="legend-toggle" id="legendToggle" title="Показать/скрыть легенду">ⓘ</button>
+
+<div class="legend" id="legend">
     <div><span class="line visible"></span> Видимый участок</div>
     <div><span class="line blocked"></span> Участок с препятствием</div>
     <div><span class="point" style="background:#228be6;"></span> Начало</div>
@@ -232,28 +401,28 @@
 <div class="panel">
     <div class="field">
         <label>Широта A</label>
-        <input type="number" id="latA" step="0.000001" placeholder="напр. 59.95">
+        <input type="number" id="latA" step="0.000001" placeholder="напр. 59.95" inputmode="decimal">
     </div>
     <div class="field">
         <label>Долгота A</label>
-        <input type="number" id="lngA" step="0.000001" placeholder="напр. 30.32">
+        <input type="number" id="lngA" step="0.000001" placeholder="напр. 30.32" inputmode="decimal">
     </div>
     <div class="field">
         <label>Высота A (м)</label>
-        <input type="number" id="heightA" value="10" min="0" max="10000" step="0.5">
+        <input type="number" id="heightA" value="10" min="0" max="10000" step="0.5" inputmode="decimal">
     </div>
 
     <div class="field">
         <label>Широта B</label>
-        <input type="number" id="latB" step="0.000001" placeholder="напр. 59.90">
+        <input type="number" id="latB" step="0.000001" placeholder="напр. 59.90" inputmode="decimal">
     </div>
     <div class="field">
         <label>Долгота B</label>
-        <input type="number" id="lngB" step="0.000001" placeholder="напр. 30.40">
+        <input type="number" id="lngB" step="0.000001" placeholder="напр. 30.40" inputmode="decimal">
     </div>
     <div class="field">
         <label>Высота B (м)</label>
-        <input type="number" id="heightB" value="10" min="0" max="10000" step="0.5">
+        <input type="number" id="heightB" value="10" min="0" max="10000" step="0.5" inputmode="decimal">
     </div>
 
     <button id="analyzeBtn" disabled>Проверить видимость</button>
@@ -261,7 +430,7 @@
 </div>
 
 <div class="status" id="status">
-    <span>Нажмите на карту, чтобы выбрать начало и конец. Точки можно перетаскивать мышью.</span>
+    <span>Нажмите на карту, чтобы выбрать начало и конец. Точки можно перетаскивать пальцем.</span>
 </div>
 
 <div id="recommendations"></div>
@@ -276,16 +445,17 @@
     const REQUEST_TIMEOUT = 20000;
 
     const GEOAPIFY_API = 'https://api.geoapify.com/v1/geodata/elevation';
-    const GEOAPIFY_KEY = '1e08e467e12d404287b13f0c3eb27121';
+    const GEOAPIFY_KEY = 'YOUR_GEOAPIFY_API_KEY';
 
     const RAINVIEWER_API = 'https://api.rainviewer.com/public/weather-maps.json';
 
     const SPB_LAT = 59.95;
     const SPB_LNG = 30.316667;
 
+    // Определяем, мобильное ли устройство (по ширине экрана)
+    const isMobile = () => window.matchMedia('(max-width: 768px)').matches;
+
     // ==================== ITU-R P.837 дождевые зоны ====================
-    // Таблица интенсивностей R (мм/ч) для процента времени превышения
-    // Источник: ITU-R P.837-1
     const ITU_RAIN_ZONES = {
         A: { '1.0': 0.1, '0.3': 0.5, '0.1': 1,  '0.03': 2,  '0.01': 4,  '0.003': 7,  '0.001': 12 },
         B: { '1.0': 0.2, '0.3': 1,   '0.1': 2,  '0.03': 4,  '0.01': 8,  '0.003': 14, '0.001': 22 },
@@ -304,36 +474,19 @@
         Q: { '1.0': 18,  '0.3': 36,  '0.1': 62, '0.03': 92, '0.01': 122,'0.003': 162,'0.001': 210 }
     };
 
-    // Упрощённая карта зон ITU-R для европейской части России и сопредельных территорий.
-    // Формат: { latMin, latMax, lngMin, lngMax, zone }
-    // Основано на карте ITU-R P.837-7 (Rain climatic zones).
     const RAIN_ZONE_REGIONS = [
-        // Северо-Запад России (включая Санкт-Петербург)
         { latMin: 58, latMax: 62, lngMin: 27, lngMax: 35, zone: 'C' },
-        // Москва и центр
         { latMin: 54, latMax: 58, lngMin: 35, lngMax: 42, zone: 'C' },
-        // Юг России (Краснодар, Ростов)
         { latMin: 44, latMax: 48, lngMin: 37, lngMax: 42, zone: 'E' },
-        // Крым, Черноморское побережье
         { latMin: 43, latMax: 46, lngMin: 32, lngMax: 40, zone: 'F' },
-        // Урал
         { latMin: 55, latMax: 62, lngMin: 58, lngMax: 66, zone: 'C' },
-        // Сибирь (Новосибирск)
         { latMin: 52, latMax: 58, lngMin: 78, lngMax: 88, zone: 'D' },
-        // Дальний Восток (Владивосток)
         { latMin: 42, latMax: 48, lngMin: 130, lngMax: 140, zone: 'E' },
-        // Средняя Азия
         { latMin: 38, latMax: 45, lngMin: 60, lngMax: 75, zone: 'E' },
-        // Европа (Германия, Польша)
         { latMin: 48, latMax: 55, lngMin: 5, lngMax: 25, zone: 'C' },
-        // Скандинавия
         { latMin: 55, latMax: 70, lngMin: 5, lngMax: 30, zone: 'C' }
     ];
 
-    /**
-     * Определяет зону ITU-R по координатам.
-     * Возвращает { zone, intensity } или null, если зона не определена.
-     */
     function getItuRainZone(lat, lng) {
         for (const r of RAIN_ZONE_REGIONS) {
             if (lat >= r.latMin && lat <= r.latMax &&
@@ -349,9 +502,6 @@
         return null;
     }
 
-    /**
-     * Обновляет блок дождевой зоны ITU-R по текущей локации (центр карты или выбранная точка).
-     */
     function updateRainZoneBar(lat, lng) {
         const info = getItuRainZone(lat, lng);
         const zoneNameEl = document.getElementById('zoneName');
@@ -378,7 +528,15 @@
     }
 
     // ==================== Инициализация карты ====================
-    const map = L.map('map').setView([SPB_LAT, SPB_LNG], 10);
+    const map = L.map('map', {
+        zoomControl: !isMobile(), // на мобильных скрываем стандартные кнопки зума
+        tap: true
+    }).setView([SPB_LAT, SPB_LNG], 10);
+
+    // На мобильных добавляем компактный зум-контрол в правый нижний угол
+    if (isMobile()) {
+        L.control.zoom({ position: 'bottomright' }).addTo(map);
+    }
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '© OpenStreetMap contributors',
@@ -412,6 +570,33 @@
     const distanceValue = document.getElementById('distanceValue');
     const distanceSub = document.getElementById('distanceSub');
     const rainLayerToggle = document.getElementById('rainLayerToggle');
+    const legendEl = document.getElementById('legend');
+    const legendToggle = document.getElementById('legendToggle');
+
+    // ==================== Легенда: сворачивание на мобильных ====================
+    let legendCollapsed = false;
+
+    function updateLegendVisibility() {
+        if (isMobile()) {
+            legendToggle.classList.add('visible');
+            if (legendCollapsed) {
+                legendEl.classList.add('collapsed');
+            } else {
+                legendEl.classList.remove('collapsed');
+            }
+        } else {
+            legendToggle.classList.remove('visible');
+            legendEl.classList.remove('collapsed');
+        }
+    }
+
+    legendToggle.addEventListener('click', function() {
+        legendCollapsed = !legendCollapsed;
+        updateLegendVisibility();
+    });
+
+    window.addEventListener('resize', updateLegendVisibility);
+    updateLegendVisibility();
 
     // ==================== Вспомогательные функции ====================
 
@@ -697,16 +882,21 @@
     // ==================== Отрисовка ====================
 
     function createDraggableMarker(latlng, color, which) {
+        // На мобильных маркер крупнее для удобства перетаскивания
+        const size = isMobile() ? 28 : 20;
+        const half = size / 2;
+
         const icon = L.divIcon({
             className: '',
             html: `<div style="
-                width: 20px; height: 20px; border-radius: 50%;
-                background: ${color}; border: 2px solid #fff;
+                width: ${size}px; height: ${size}px; border-radius: 50%;
+                background: ${color}; border: 3px solid #fff;
                 box-shadow: 0 1px 4px rgba(0,0,0,0.4);
                 cursor: grab;
+                touch-action: none;
             "></div>`,
-            iconSize: [20, 20],
-            iconAnchor: [10, 10]
+            iconSize: [size, size],
+            iconAnchor: [half, half]
         });
 
         const marker = L.marker(latlng, {
@@ -805,7 +995,8 @@
             if (coords.length < 2) continue;
             const polyline = L.polyline(coords, {
                 color: seg.visible ? '#2b8a3e' : '#c92a2a',
-                weight: 4, opacity: 0.9,
+                weight: isMobile() ? 5 : 4,
+                opacity: 0.9,
                 dashArray: seg.visible ? null : '8, 6'
             });
             lineGroup.addLayer(polyline);
@@ -849,7 +1040,8 @@
         if (result.obstruction) {
             const obs = result.obstruction;
             obstructionMarker = L.circleMarker([obs.lat, obs.lng], {
-                radius: 7, fillColor: '#c92a2a', color: '#fff',
+                radius: isMobile() ? 9 : 7,
+                fillColor: '#c92a2a', color: '#fff',
                 weight: 2, fillOpacity: 1
             }).addTo(map).bindPopup(
                 `Точка препятствия<br>` +
@@ -862,7 +1054,7 @@
 
     function updateStatus(result) {
         if (!result) {
-            statusEl.innerHTML = '<span>Нажмите на карту, чтобы выбрать начало и конец. Точки можно перетаскивать мышью.</span>';
+            statusEl.innerHTML = '<span>Нажмите на карту, чтобы выбрать начало и конец. Точки можно перетаскивать пальцем.</span>';
             return;
         }
 
@@ -922,7 +1114,7 @@
     async function analyze() {
         if (!pointA || !pointB) return;
 
-        if (GEOAPIFY_KEY === 'YOUR_GEOAPIFY_API_KEY') {
+        if (GEOAPIFY_KEY === '1e08e467e12d404287b13f0c3eb27121') {
             statusEl.innerHTML =
                 '<span class="badge blocked">Ошибка</span>' +
                 '<span>Вставьте свой API-ключ Geoapify в переменную GEOAPIFY_KEY</span>';
@@ -1082,14 +1274,13 @@
         clearSightLine();
         analyzeBtn.disabled = true;
         recEl.style.display = 'none';
-        statusEl.innerHTML = '<span>Нажмите на карту, чтобы выбрать начало и конец. Точки можно перетаскивать мышью.</span>';
+        statusEl.innerHTML = '<span>Нажмите на карту, чтобы выбрать начало и конец. Точки можно перетаскивать пальцем.</span>';
         updateDistanceBar();
         updateRainZoneBar(SPB_LAT, SPB_LNG);
     });
 
     rainLayerToggle.addEventListener('change', toggleRainLayer);
 
-    // Обновление зоны при перемещении карты
     map.on('moveend', function() {
         const c = map.getCenter();
         updateRainZoneBar(c.lat, c.lng);
